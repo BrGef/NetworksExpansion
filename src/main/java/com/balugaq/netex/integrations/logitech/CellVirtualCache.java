@@ -182,7 +182,6 @@ public class CellVirtualCache extends QuantumCache {
         if (resolversPrewarmed) {
             return;
         }
-        resolversPrewarmed = true;
         try {
             Class<?> storages = ReflectionUtil.getClass(
                 "me.matl114.logitech.core.Cargo.Storages",
@@ -200,23 +199,55 @@ public class CellVirtualCache extends QuantumCache {
             QuantumCache probe = new QuantumCache(new ItemStack(Material.STONE), 1, 16, false, false);
             Map<Location, QuantumCache> caches = NetworkQuantumStorage.getCaches();
             caches.put(dummy, probe);
+            boolean setOk;
+            boolean getOk;
+            boolean maxOk;
+            boolean itemOk;
             try {
-                invokeAdapter(adapter, "setAmount", new Class[]{Location.class, long.class}, dummy, 1L);
-                invokeAdapter(adapter, "getAmount", new Class[]{Location.class}, dummy);
-                invokeAdapter(adapter, "getMaxAmount", new Class[]{Location.class}, dummy);
-                invokeAdapter(adapter, "getItemStack", new Class[]{Location.class}, dummy);
+                // LogiTech 的 NetworksQuantumProxyAdapter 声明的是 setAmount(Location, int)，
+                // 旧版本可能是 long，按 int 优先尝试。
+                setOk = invokeAmountSetter(adapter, dummy);
+                getOk = invokeAdapter(adapter, "getAmount", new Class[]{Location.class}, dummy);
+                maxOk = invokeAdapter(adapter, "getMaxAmount", new Class[]{Location.class}, dummy);
+                itemOk = invokeAdapter(adapter, "getItemStack", new Class[]{Location.class}, dummy);
             } finally {
                 caches.remove(dummy);
+            }
+            // 只有全部反射解析都成功才标记完成，避免一次失败后永久跳过预热。
+            if (setOk && getOk && maxOk && itemOk) {
+                resolversPrewarmed = true;
             }
         } catch (Throwable e) {
             com.balugaq.netex.utils.Debug.trace(e, "预热 LogiTech2 量子代理反射解析");
         }
     }
 
-    private static void invokeAdapter(
-        @NotNull Object adapter, @NotNull String name, @NotNull Class<?>[] params, @NotNull Object... args)
-        throws ReflectiveOperationException {
-        Method method = adapter.getClass().getMethod(name, params);
-        method.invoke(adapter, args);
+    private static boolean invokeAmountSetter(@NotNull Object adapter, @NotNull Location dummy) {
+        Class<?>[] amountTypes = {int.class, long.class};
+        for (Class<?> amountType : amountTypes) {
+            try {
+                Method method = adapter.getClass().getMethod("setAmount", Location.class, amountType);
+                method.invoke(adapter, dummy, 1);
+                return true;
+            } catch (NoSuchMethodException ignored) {
+                // 尝试下一种签名
+            } catch (ReflectiveOperationException e) {
+                com.balugaq.netex.utils.Debug.trace(e, "预热 LogiTech2 量子代理 setAmount 反射解析");
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static boolean invokeAdapter(
+        @NotNull Object adapter, @NotNull String name, @NotNull Class<?>[] params, @NotNull Object... args) {
+        try {
+            Method method = adapter.getClass().getMethod(name, params);
+            method.invoke(adapter, args);
+            return true;
+        } catch (ReflectiveOperationException e) {
+            com.balugaq.netex.utils.Debug.trace(e, "预热 LogiTech2 量子代理 " + name + " 反射解析");
+            return false;
+        }
     }
 }
