@@ -9,6 +9,9 @@ import lombok.Getter;
 import lombok.Setter;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Item;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -60,7 +63,38 @@ public class SupportedPluginManager {
         this.simpleStorage = Bukkit.getPluginManager().isPluginEnabled("SimpleStorage");
         this.finalTECH = Bukkit.getPluginManager().isPluginEnabled("FinalTECH") || Bukkit.getPluginManager().isPluginEnabled("FinalTECH-Changed");
 
+        // LogiTech items must be registered before Slimefun loads block data (next tick),
+        // otherwise LinkerGrid blocks are treated as vanilla jukeboxes after every restart.
+        this.logitech = Bukkit.getPluginManager().isPluginEnabled("LogiTech");
+        if (this.logitech) {
+            registerLogitechIntegration();
+        } else {
+            // LogiTech may be enabled after Networks (softdepend cycle). Register as soon as it is enabled,
+            // which still happens during server startup and before Slimefun's first-tick block data load.
+            Bukkit.getPluginManager().registerEvents(new Listener() {
+                @EventHandler
+                public void onPluginEnable(@NotNull PluginEnableEvent event) {
+                    if (!"LogiTech".equals(event.getPlugin().getName())) {
+                        return;
+                    }
+                    SupportedPluginManager.this.logitech = true;
+                    if (SupportedPluginManager.this.logitechIntegration == null) {
+                        registerLogitechIntegration();
+                    }
+                }
+            }, io.github.sefiraat.networks.Networks.getInstance());
+        }
+
         Scheduling.runLater(this::firstTickRegistrations, 1);
+    }
+
+    private void registerLogitechIntegration() {
+        try {
+            logitechIntegration = new LogitechIntegration();
+        } catch (Throwable t) {
+            logitechIntegration = null;
+            com.balugaq.netex.utils.Debug.trace(t, "LogiTech integration registration");
+        }
     }
 
     public static int getStackAmount(@NotNull Item item) {
@@ -106,8 +140,8 @@ public class SupportedPluginManager {
             }
         }
         this.logitech = Bukkit.getPluginManager().isPluginEnabled("LogiTech");
-        if (this.logitech) {
-            logitechIntegration = new LogitechIntegration();
+        if (this.logitech && logitechIntegration == null) {
+            registerLogitechIntegration();
         }
     }
 }
