@@ -291,6 +291,18 @@ public class CellLedger {
             }
             return existing < perTypeLimit;
         }
+        if (key.hasMeta()) {
+            ItemStack sample = key.getItemStack();
+            if (key.isOversized()
+                || CellAcceptRules.isUsedCell(sample)
+                || CellAcceptRules.isFilledContainer(sample)) {
+                return false;
+            }
+        }
+        // 保留单元的物品即使数量为 0、且不在当前白名单/在黑名单中，也始终允许继续存入
+        if (reservedUnits.contains(key)) {
+            return true;
+        }
         if (filterMode == CellFilterMode.WHITELIST && !inFilterList(key.getItemStack())) {
             return false;
         }

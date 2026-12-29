@@ -422,7 +422,7 @@ public class LinkerGrid extends NetworkObject {
                 ItemKey key = new ItemKey(itemStack);
                 for (BlockMenu driveMenu : root.getOutputAbleCellDriveMenus()) {
                     for (CellHandle cell : CellDrive.getStorage().getCells(driveMenu)) {
-                        if (cell.getAmount(key) > 0) {
+                        if (cell.getAmount(key) > 0 || cell.isReserved(key)) {
                             location = driveMenu.getLocation();
                             break;
                         }

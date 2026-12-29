@@ -133,7 +133,7 @@ public final class CellMenuCommon {
             return null;
         }
         for (CellHandle cell : cells) {
-            if (cell.getAmount(key) > 0) {
+            if (cell.getAmount(key) > 0 || cell.isReserved(key)) {
                 return cell;
             }
         }

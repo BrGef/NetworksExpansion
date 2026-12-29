@@ -60,6 +60,10 @@ public class CellHandle implements Cell {
         return cache.contains(key, 1);
     }
 
+    public boolean isReserved(@NotNull ItemKey key) {
+        return cache.isReserved(key);
+    }
+
     public int pushItem(@NotNull ItemKey key, int amount) {
         return cache.pushItem(key, amount);
     }
