@@ -74,29 +74,35 @@ public class AssemblyCard extends SpecialSlimefunItem implements NotPlaceable {
         if (meta == null) {
             return null;
         }
-        ItemStack output = null;
         String outputB64 = PersistentDataAPI.getString(meta, Keys.ASSEMBLY_CARD_OUTPUT);
-        if (outputB64 != null && !outputB64.isEmpty()) {
-            output = SerializeUtils.string2Object(outputB64);
-        }
-        if (output == null) {
+        if (outputB64 == null || outputB64.isEmpty()) {
             return null;
         }
         byte[] raw = PersistentDataAPI.getByteArray(meta, Keys.ASSEMBLY_CARD_INGREDIENTS);
-        List<ItemStack> ingredients = decodeIngredients(raw);
-        if (ingredients.isEmpty()) {
+        if (raw == null || raw.length == 0) {
             return null;
         }
         byte[] gridRaw = PersistentDataAPI.getByteArray(meta, ASSEMBLY_CARD_GRID);
         if (gridRaw == null || gridRaw.length == 0) {
             return null;
         }
-        ItemStack[] grid = decodeGrid(gridRaw);
-        if (grid == null) {
+        String recordedHash = PersistentDataAPI.getString(meta, Keys.ASSEMBLY_CARD_HASH);
+        if (recordedHash == null || !recordedHash.equals(fingerprintRaw(
+                outputB64,
+                new String(raw, StandardCharsets.UTF_8),
+                new String(gridRaw, StandardCharsets.UTF_8)))) {
             return null;
         }
-        String recordedHash = PersistentDataAPI.getString(meta, Keys.ASSEMBLY_CARD_HASH);
-        if (recordedHash == null || !recordedHash.equals(fingerprint(ingredients, output, grid))) {
+        ItemStack output = SerializeUtils.string2Object(outputB64);
+        if (output == null) {
+            return null;
+        }
+        List<ItemStack> ingredients = decodeIngredients(raw);
+        if (ingredients.isEmpty()) {
+            return null;
+        }
+        ItemStack[] grid = decodeGrid(gridRaw);
+        if (grid == null) {
             return null;
         }
         return new RecipeEntry(ingredients, output, grid);
@@ -118,10 +124,13 @@ public class AssemblyCard extends SpecialSlimefunItem implements NotPlaceable {
         if (cleanGrid == null) {
             return false;
         }
-        PersistentDataAPI.setString(meta, Keys.ASSEMBLY_CARD_OUTPUT, SerializeUtils.object2String(output));
-        PersistentDataAPI.setByteArray(meta, Keys.ASSEMBLY_CARD_INGREDIENTS, encodeIngredients(mergedInputs));
-        PersistentDataAPI.setByteArray(meta, ASSEMBLY_CARD_GRID, encodeGrid(cleanGrid));
-        PersistentDataAPI.setString(meta, Keys.ASSEMBLY_CARD_HASH, fingerprint(mergedInputs, output, cleanGrid));
+        String outputB64 = SerializeUtils.object2String(output);
+        String ingredientsEncoded = new String(encodeIngredients(mergedInputs), StandardCharsets.UTF_8);
+        String gridEncoded = new String(encodeGrid(cleanGrid), StandardCharsets.UTF_8);
+        PersistentDataAPI.setString(meta, Keys.ASSEMBLY_CARD_OUTPUT, outputB64);
+        PersistentDataAPI.setByteArray(meta, Keys.ASSEMBLY_CARD_INGREDIENTS, ingredientsEncoded.getBytes(StandardCharsets.UTF_8));
+        PersistentDataAPI.setByteArray(meta, ASSEMBLY_CARD_GRID, gridEncoded.getBytes(StandardCharsets.UTF_8));
+        PersistentDataAPI.setString(meta, Keys.ASSEMBLY_CARD_HASH, fingerprintRaw(outputB64, ingredientsEncoded, gridEncoded));
 
         List<String> lore = buildLore(mergedInputs, output);
         meta.setLore(lore);
@@ -234,24 +243,27 @@ public class AssemblyCard extends SpecialSlimefunItem implements NotPlaceable {
     }
 
     @NotNull
-    private static String fingerprint(
-            @NotNull List<ItemStack> mergedInputs,
-            @NotNull ItemStack output,
-            @NotNull ItemStack @NotNull [] grid) {
-        List<String> parts = new ArrayList<>(mergedInputs.size());
-        for (ItemStack input : mergedInputs) {
-            parts.add(SerializeUtils.object2String(input) + FIELD_SEPARATOR + input.getAmount());
+    private static String fingerprintRaw(
+            @NotNull String outputB64,
+            @NotNull String ingredientsEncoded,
+            @NotNull String gridEncoded) {
+        List<String> parts = new ArrayList<>();
+        for (String part : ingredientsEncoded.split(ENTRY_SEPARATOR, -1)) {
+            if (!part.isEmpty()) {
+                parts.add(part);
+            }
         }
         Collections.sort(parts);
-        StringBuilder builder = new StringBuilder(SerializeUtils.object2String(output));
+        StringBuilder builder = new StringBuilder(outputB64);
         for (String part : parts) {
             builder.append(ENTRY_SEPARATOR).append(part);
         }
-        for (int i = 0; i < grid.length && i < GRID_SLOTS; i++) {
-            ItemStack slot = grid[i];
+        String[] gridParts = gridEncoded.split(ENTRY_SEPARATOR, -1);
+        for (int i = 0; i < GRID_SLOTS; i++) {
+            String slot = i < gridParts.length ? gridParts[i] : "";
             builder.append(ENTRY_SEPARATOR)
                     .append(GRID_FIELD_PREFIX).append(i).append(FIELD_SEPARATOR)
-                    .append(slot == null || slot.getType().isAir() ? "" : SerializeUtils.object2String(slot));
+                    .append(slot);
         }
         return Integer.toHexString(CRC32Utils.compute(builder.toString()));
     }
